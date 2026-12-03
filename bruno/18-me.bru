@@ -1,0 +1,17 @@
+meta {
+  name: Who am I (200)
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/api/auth/me
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+  res.body.username: eq {{username}}
+  res.body.role: eq USER
+}

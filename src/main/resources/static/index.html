@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading API</title>
+<style>
+  :root {
+    --bg: #f4f5f2; --card: #ffffff; --ink: #1c2321; --muted: #66706c; --line: #dfe3df;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --loss: #b3382c; --gain: #1f6f5c; --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141a18; --card: #1c2421; --ink: #e8ece9; --muted: #98a39e; --line: #2b3632;
+      --accent: #4fb89c; --accent-ink: #0e1512; --loss: #ef7d70; --gain: #4fb89c; --warn: #e0b04f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-left, 0px)) 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 1.35rem; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 10px 0 4px; }
+  input, select, button { font: inherit; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+                  background: var(--bg); color: var(--ink); }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent);
+           color: var(--accent-ink); cursor: pointer; margin-top: 14px; }
+  button.ghost { background: transparent; color: var(--accent); margin-top: 0; }
+  button.link { border: 0; background: none; color: var(--muted); padding: 2px 6px; margin: 0; text-decoration: underline; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 4px; }
+  .tabs button { margin-top: 0; }
+  ul.accounts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  ul.accounts button { width: 100%; text-align: left; margin: 0; background: var(--bg); color: var(--ink);
+                       border-color: var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  ul.accounts button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .muted { color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .loss { color: var(--loss); } .gain { color: var(--gain); }
+  .balance { font-size: 1.9rem; font-weight: 600; letter-spacing: -0.02em; }
+  .gauge { margin: 10px 0; }
+  .gauge .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 4px; }
+  .gauge .bar i { display: block; height: 100%; background: var(--gain); }
+  .gauge .bar i.warn { background: var(--warn); } .gauge .bar i.bad { background: var(--loss); }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 440px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 500; color: var(--muted); font-size: .85rem; }
+  td.r, th.r { text-align: right; }
+  #message { min-height: 1.4em; margin-bottom: 12px; padding: 0; }
+  #message.err { color: var(--loss); } #message.ok { color: var(--gain); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Trading API <span class="muted" style="font-weight:400">· challenge 4 % / 12 %</span></h1>
+    <div class="row" id="session" hidden>
+      <span id="whoami" class="muted"></span>
+      <button class="ghost" id="logout" type="button">Se déconnecter</button>
+    </div>
+  </header>
+
+  <p id="message" role="status" aria-live="polite"></p>
+
+  <section id="auth" class="card" style="max-width: 380px">
+    <div class="tabs" role="tablist">
+      <button class="ghost" type="button" id="tab-login" role="tab" aria-selected="true">Connexion</button>
+      <button class="ghost" type="button" id="tab-register" role="tab" aria-selected="false">Créer un compte</button>
+    </div>
+    <form id="auth-form">
+      <label for="username">Identifiant</label>
+      <input id="username" autocomplete="username" required minlength="3" maxlength="50">
+      <label for="password">Mot de passe</label>
+      <input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="72">
+      <button type="submit" id="auth-submit">Se connecter</button>
+    </form>
+  </section>
+
+  <div id="app" class="grid" hidden>
+    <div class="stack">
+      <section class="card">
+        <h2>Comptes</h2>
+        <ul class="accounts" id="accounts"></ul>
+        <p class="muted" id="no-accounts" hidden>Aucun compte pour l'instant.</p>
+      </section>
+      <section class="card">
+        <h2>Nouveau compte</h2>
+        <form id="account-form">
+          <label for="acc-name">Nom</label>
+          <input id="acc-name" required value="FundingPips 10k">
+          <label for="acc-capital">Capital initial</label>
+          <input id="acc-capital" type="number" min="1" step="0.01" required value="10000">
+          <button type="submit">Créer le compte</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="stack" id="detail" hidden>
+      <section class="card">
+        <div class="row" style="justify-content: space-between">
+          <h2 id="acc-title" style="margin:0"></h2>
+          <button class="link" id="delete-account" type="button">Supprimer ce compte</button>
+        </div>
+        <div class="balance num" id="balance"></div>
+        <div class="muted" id="capital-line"></div>
+        <div class="gauge">
+          <div class="row" style="justify-content: space-between"><span>Perte du jour</span><span class="num" id="day-text"></span></div>
+          <div class="bar"><i id="day-bar"></i></div>
+        </div>
+        <div class="gauge">
+          <div class="row" style="justify-content: space-between"><span>Perte totale</span><span class="num" id="total-text"></span></div>
+          <div class="bar"><i id="total-bar"></i></div>
+        </div>
+        <p class="muted" style="margin:0;font-size:.85rem">Jauges calculées dans le navigateur ; le serveur reste seul juge (réponse 409).</p>
+      </section>
+
+      <section class="card">
+        <h2>Nouveau trade</h2>
+        <form id="trade-form" class="row" style="align-items:end">
+          <div style="flex:1 1 120px"><label for="t-instrument">Instrument</label><input id="t-instrument" required value="XAUUSD"></div>
+          <div style="flex:1 1 100px"><label for="t-direction">Sens</label>
+            <select id="t-direction"><option>BUY</option><option>SELL</option></select></div>
+          <div style="flex:1 1 120px"><label for="t-pl">Gain / perte</label><input id="t-pl" type="number" step="0.01" required placeholder="-120.50"></div>
+          <button type="submit" style="margin:0">Ajouter</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Trades</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Date</th><th>Instrument</th><th>Sens</th><th class="r">Gain / perte</th><th></th></tr></thead>
+            <tbody id="trades"></tbody>
+          </table>
+        </div>
+        <p class="muted" id="no-trades" hidden>Aucun trade sur ce compte.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const DAILY = 0.04, MAX = 0.12;
+  const $ = (id) => document.getElementById(id);
+  let creds = null;          // "Basic ..." header value
+  let mode = 'login';
+  let accounts = [];
+  let currentId = null;
+
+  try { creds = sessionStorage.getItem('creds'); } catch (e) { creds = null; }
+
+  function basic(user, pass) {
+    const bytes = new TextEncoder().encode(user + ':' + pass);
+    return 'Basic ' + btoa(String.fromCharCode(...bytes));
+  }
+  function say(text, kind) { const m = $('message'); m.textContent = text || ''; m.className = kind || ''; }
+  const money = (n) => Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  async function api(method, path, body) {
+    const headers = {};
+    if (creds) headers['Authorization'] = creds;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (res.status === 401) { const err = new Error('Identifiant ou mot de passe incorrect.'); err.unauthorized = true; throw err; }
+    if (res.status === 204) return null;
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* empty body */ }
+    if (!res.ok) throw new Error((data && data.message) ? data.message : 'Erreur ' + res.status);
+    return data;
+  }
+  async function run(fn) {
+    try { await fn(); } catch (e) {
+      if (e.unauthorized && creds) logout('Session expirée : reconnecte-toi.');
+      else say(e.message, 'err');
+    }
+  }
+
+  function setMode(m) {
+    mode = m;
+    $('tab-login').setAttribute('aria-selected', m === 'login');
+    $('tab-register').setAttribute('aria-selected', m === 'register');
+    $('auth-submit').textContent = m === 'login' ? 'Se connecter' : 'Créer mon compte';
+    $('password').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    say('');
+  }
+
+  function showApp(user) {
+    $('auth').hidden = true; $('app').hidden = false; $('session').hidden = false;
+    $('whoami').textContent = user;
+  }
+  function logout(msg) {
+    creds = null; accounts = []; currentId = null;
+    try { sessionStorage.removeItem('creds'); } catch (e) { /* ignore */ }
+    $('auth').hidden = false; $('app').hidden = true; $('session').hidden = true; $('detail').hidden = true;
+    $('password').value = '';
+    say(msg || '', msg ? 'err' : '');
+  }
+
+  async function enter(user) {
+    showApp(user);
+    await loadAccounts();
+  }
+
+  async function loadAccounts() {
+    accounts = await api('GET', '/api/accounts');
+    const ul = $('accounts'); ul.replaceChildren();
+    $('no-accounts').hidden = accounts.length > 0;
+    for (const a of accounts) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.id = String(a.id);
+      b.setAttribute('aria-current', String(a.id === currentId));
+      const n = document.createElement('span'); n.textContent = a.name;
+      const v = document.createElement('span'); v.className = 'num muted'; v.textContent = money(a.balance);
+      b.append(n, v);
+      b.addEventListener('click', () => run(() => select(a.id)));
+      li.append(b); ul.append(li);
+    }
+    if (currentId !== null && accounts.some((a) => a.id === currentId)) await select(currentId);
+    else { currentId = null; $('detail').hidden = true; }
+  }
+
+  function gauge(textEl, barEl, loss, limit) {
+    const used = Math.max(0, loss) / limit;
+    textEl.textContent = money(Math.max(0, loss)) + ' / ' + money(limit);
+    barEl.style.width = Math.min(100, used * 100) + '%';
+    barEl.className = used >= 1 ? 'bad' : used >= 0.75 ? 'warn' : '';
+  }
+
+  async function select(id) {
+    currentId = id;
+    const acc = accounts.find((a) => a.id === id);
+    const trades = await api('GET', '/api/accounts/' + id + '/trades');
+    for (const b of $('accounts').querySelectorAll('button')) b.setAttribute('aria-current', String(b.dataset.id === String(id)));
+    $('detail').hidden = false;
+    $('acc-title').textContent = acc.name;
+    const bal = $('balance'); bal.textContent = money(acc.balance);
+    bal.className = 'balance num ' + (acc.balance >= acc.initialCapital ? 'gain' : 'loss');
+    $('capital-line').textContent = 'Capital initial ' + money(acc.initialCapital);
+
+    const today = new Date(); const pad = (n) => String(n).padStart(2, '0');
+    const day = today.getFullYear() + '-' + pad(today.getMonth() + 1) + '-' + pad(today.getDate());
+    let total = 0, dayNet = 0;
+    for (const t of trades) { total += Number(t.profitLoss); if (String(t.openedAt).startsWith(day)) dayNet += Number(t.profitLoss); }
+    gauge($('day-text'), $('day-bar'), -dayNet, acc.initialCapital * DAILY);
+    gauge($('total-text'), $('total-bar'), -total, acc.initialCapital * MAX);
+
+    const body = $('trades'); body.replaceChildren();
+    $('no-trades').hidden = trades.length > 0;
+    for (const t of trades) {
+      const tr = document.createElement('tr');
+      const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; return td; };
+      const pl = Number(t.profitLoss);
+      tr.append(cell(t.id), cell(String(t.openedAt).replace('T', ' ').slice(0, 16)), cell(t.instrument), cell(t.direction),
+                cell(money(pl), 'r num ' + (pl < 0 ? 'loss' : 'gain')));
+      const del = document.createElement('td');
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'link'; btn.textContent = 'Supprimer';
+      btn.addEventListener('click', () => run(async () => {
+        await api('DELETE', '/api/trades/' + t.id); say('Trade supprimé.', 'ok'); await refreshAll();
+      }));
+      del.append(btn); tr.append(del); body.append(tr);
+    }
+  }
+  async function refreshAll() { await loadAccounts(); }
+
+  $('tab-login').addEventListener('click', () => setMode('login'));
+  $('tab-register').addEventListener('click', () => setMode('register'));
+  $('logout').addEventListener('click', () => logout(''));
+
+  $('auth-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    run(async () => {
+      const user = $('username').value.trim(), pass = $('password').value;
+      if (mode === 'register') {
+        await api('POST', '/api/auth/register', { username: user, password: pass });
+        say('Compte créé, connexion en cours…', 'ok');
+      }
+      const header = basic(user, pass);
+      creds = header;
+      try { await api('GET', '/api/auth/me'); } catch (e) { creds = null; throw e; }
+      try { sessionStorage.setItem('creds', header); } catch (e) { /* private mode */ }
+      say('');
+      await enter(user);
+    });
+  });
+
+  $('account-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    run(async () => {
+      const created = await api('POST', '/api/accounts', { name: $('acc-name').value.trim(), initialCapital: Number($('acc-capital').value) });
+      currentId = created.id; say('Compte créé.', 'ok'); await refreshAll();
+    });
+  });
+
+  $('trade-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    run(async () => {
+      await api('POST', '/api/trades', {
+        instrument: $('t-instrument').value.trim(), direction: $('t-direction').value,
+        profitLoss: Number($('t-pl').value), accountId: currentId });
+      $('t-pl').value = ''; say('Trade enregistré.', 'ok'); await refreshAll();
+    });
+  });
+
+  $('delete-account').addEventListener('click', () => {
+    if (currentId === null) return;
+    // No confirm(): the button asks twice instead.
+    const btn = $('delete-account');
+    if (btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Confirmer la suppression'; return; }
+    btn.dataset.armed = ''; btn.textContent = 'Supprimer ce compte';
+    run(async () => { await api('DELETE', '/api/accounts/' + currentId); currentId = null; say('Compte supprimé.', 'ok'); await refreshAll(); });
+  });
+
+  if (creds) {
+    run(async () => { const me = await api('GET', '/api/auth/me'); await enter(me.username); });
+  }
+})();
+</script>
+</body>
+</html>

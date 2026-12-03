@@ -34,7 +34,7 @@ public class TradeServiceImpl implements TradeService {
         TradingAccount account = findAccountOrThrow(dto.getAccountId());
         LocalDateTime openedAt = dto.getOpenedAt() != null ? dto.getOpenedAt() : LocalDateTime.now();
 
-        checkRiskLimits(account, openedAt);
+        checkRiskLimits(account, openedAt, null);
 
         Trade trade = Trade.builder()
                 .instrument(dto.getInstrument())
@@ -68,13 +68,18 @@ public class TradeServiceImpl implements TradeService {
     @Override
     public TradeDto update(Long id, TradeDto dto) {
         Trade trade = findTradeOrThrow(id);
+        TradingAccount account = findAccountOrThrow(dto.getAccountId());
+        LocalDateTime openedAt = dto.getOpenedAt() != null ? dto.getOpenedAt() : trade.getOpenedAt();
+
+        // Same rule as a creation, so that a PUT cannot be used to slip a trade
+        // into an account or a day that has already reached a limit.
+        checkRiskLimits(account, openedAt, trade);
+
         trade.setInstrument(dto.getInstrument());
         trade.setDirection(dto.getDirection());
         trade.setProfitLoss(dto.getProfitLoss());
-        if (dto.getOpenedAt() != null) {
-            trade.setOpenedAt(dto.getOpenedAt());
-        }
-        trade.setAccount(findAccountOrThrow(dto.getAccountId()));
+        trade.setOpenedAt(openedAt);
+        trade.setAccount(account);
         return toDto(tradeRepository.save(trade));
     }
 
@@ -86,14 +91,25 @@ public class TradeServiceImpl implements TradeService {
     /**
      * Business rule: once the daily loss (4%) or the total loss (12%) of the
      * initial capital is reached, no new trade can be recorded.
+     *
+     * @param ignored trade being updated, left out of the sums (null on creation)
      */
-    private void checkRiskLimits(TradingAccount account, LocalDateTime openedAt) {
+    private void checkRiskLimits(TradingAccount account, LocalDateTime openedAt, Trade ignored) {
         LocalDateTime dayStart = openedAt.toLocalDate().atStartOfDay();
+        LocalDateTime dayEnd = dayStart.plusDays(1);
         BigDecimal dayNet = Objects.requireNonNullElse(
-                tradeRepository.sumProfitLossByAccountBetween(account.getId(), dayStart, dayStart.plusDays(1)),
+                tradeRepository.sumProfitLossByAccountBetween(account.getId(), dayStart, dayEnd),
                 BigDecimal.ZERO);
         BigDecimal totalNet = Objects.requireNonNullElse(
                 tradeRepository.sumProfitLossByAccount(account.getId()), BigDecimal.ZERO);
+
+        if (ignored != null && ignored.getAccount().getId().equals(account.getId())) {
+            totalNet = totalNet.subtract(ignored.getProfitLoss());
+            LocalDateTime previous = ignored.getOpenedAt();
+            if (!previous.isBefore(dayStart) && previous.isBefore(dayEnd)) {
+                dayNet = dayNet.subtract(ignored.getProfitLoss());
+            }
+        }
 
         BigDecimal dailyLimit = account.getInitialCapital().multiply(DAILY_LOSS_LIMIT).negate();
         BigDecimal maxLimit = account.getInitialCapital().multiply(MAX_LOSS_LIMIT).negate();
